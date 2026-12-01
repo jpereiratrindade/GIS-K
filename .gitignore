@@ -1,0 +1,14 @@
+build/
+cmake-build-*/
+.cache/
+*.o
+*.a
+*.so
+*.tif
+*.gpkg
+*.shp
+*.dbf
+*.shx
+*.prj
+*.json
+!compile_commands.json

@@ -13,6 +13,8 @@ struct CapabilityEntry {
     std::string version;
     std::string name;
     std::string description;
+    std::string usage_guidance;
+    nlohmann::json method_guidance;
     std::string development_status; // e.g. "EXPERIMENTAL", "OPERATIONAL"
     std::string computational_validation;
     std::string scientific_validation;

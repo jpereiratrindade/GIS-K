@@ -25,6 +25,7 @@ struct PolygonizeOptions {
     std::string output_driver = "GPKG";
     bool validate_and_fix = true;
     bool compute_metrics = true;
+    double min_area_m2 = 0.0;
     std::flat_map<std::int64_t, std::string> class_labels;
     std::optional<std::filesystem::path> reference_orthophoto = std::nullopt;
     std::optional<std::filesystem::path> allowed_root = std::nullopt;

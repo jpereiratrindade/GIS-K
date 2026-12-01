@@ -5,6 +5,7 @@
 #include "gisk/ops/geometry.hpp"
 #include "gisk/ops/inspect.hpp"
 #include "gisk/ops/polygonize.hpp"
+#include "gisk/ops/surface.hpp"
 #include "gisk/version.hpp"
 
 #include <format>
@@ -238,6 +239,45 @@ nlohmann::json McpServer::call_tool(const std::string& name, const nlohmann::jso
         opts.output_driver = args.value("output_driver", "GPKG");
         opts.layer_name = args.value("layer_name", "");
         auto res = ops::export_vector(in_p, out_p, opts);
+        return res ? mcp_text_result(res->to_json()) : mcp_error_result(res.error());
+    }
+
+    if (name == "gisk_raster_diff") {
+        if (!args.contains("raster_a") || !args.contains("raster_b") || !args.contains("output_raster")) {
+            return mcp_error_result(Error{ErrorCode::InvalidArgument, "Missing 'raster_a', 'raster_b', or 'output_raster'"});
+        }
+        const std::filesystem::path ra = args["raster_a"].get<std::string>();
+        const std::filesystem::path rb = args["raster_b"].get<std::string>();
+        const std::filesystem::path out_p = args["output_raster"].get<std::string>();
+        if (auto c = check_path(ra); !c) return mcp_error_result(c.error());
+        if (auto c = check_path(rb); !c) return mcp_error_result(c.error());
+        if (auto c = check_path(out_p); !c) return mcp_error_result(c.error());
+        ops::RasterDiffOptions opts;
+        opts.band_a = args.value("band_a", 1);
+        opts.band_b = args.value("band_b", 1);
+        if (args.contains("clamp_min") && !args["clamp_min"].is_null()) {
+            opts.clamp_min = args["clamp_min"].get<double>();
+        }
+        opts.max_pixels = config_.max_pixels;
+        auto res = ops::raster_diff(ra, rb, out_p, opts);
+        return res ? mcp_text_result(res->to_json()) : mcp_error_result(res.error());
+    }
+
+    if (name == "gisk_zonal_stats") {
+        if (!args.contains("input_vector") || !args.contains("value_raster") || !args.contains("output_vector")) {
+            return mcp_error_result(Error{ErrorCode::InvalidArgument, "Missing 'input_vector', 'value_raster', or 'output_vector'"});
+        }
+        const std::filesystem::path iv = args["input_vector"].get<std::string>();
+        const std::filesystem::path vr = args["value_raster"].get<std::string>();
+        const std::filesystem::path out_p = args["output_vector"].get<std::string>();
+        if (auto c = check_path(iv); !c) return mcp_error_result(c.error());
+        if (auto c = check_path(vr); !c) return mcp_error_result(c.error());
+        if (auto c = check_path(out_p); !c) return mcp_error_result(c.error());
+        ops::ZonalStatsOptions opts;
+        opts.band_index = args.value("band_index", 1);
+        opts.field_prefix = args.value("field_prefix", "val");
+        opts.compute_shape_index = args.value("compute_shape_index", true);
+        auto res = ops::zonal_stats(iv, vr, out_p, opts);
         return res ? mcp_text_result(res->to_json()) : mcp_error_result(res.error());
     }
 

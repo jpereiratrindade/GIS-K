@@ -29,6 +29,7 @@ add_library(gisk_core STATIC
     src/ops/inspect.cpp
     src/ops/geometry.cpp
     src/ops/polygonize.cpp
+    src/ops/surface.cpp
     src/server/artifact_store.cpp
     src/server/job_manager.cpp
     src/server/preview.cpp

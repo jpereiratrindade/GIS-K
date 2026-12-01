@@ -3,6 +3,7 @@
 #include "gisk/ops/geometry.hpp"
 #include "gisk/ops/inspect.hpp"
 #include "gisk/ops/polygonize.hpp"
+#include "gisk/ops/surface.hpp"
 #include "gisk/server/http_server.hpp"
 #include "gisk/server/mcp_server.hpp"
 #include "gisk/version.hpp"
@@ -55,6 +56,8 @@ void print_usage() {
     std::println("  gisk validate-geometry <vector_path> [--layer <name>]");
     std::println("  gisk measure <vector_path> [--layer <name>]");
     std::println("  gisk export-vector <input_vector> <output_vector> [--driver <name>] [--layer <name>]");
+    std::println("  gisk raster-diff <raster_a> <raster_b> <output_raster> [--clamp-min <val>]");
+    std::println("  gisk zonal-stats <input_vector> <value_raster> <output_vector> [--prefix <name>]");
     std::println("  gisk serve [options]");
     std::println("       --host <ip>          Bind host (default: 127.0.0.1)");
     std::println("       --port <port>        Bind port (default: 8098)");
@@ -222,6 +225,8 @@ int main(int argc, char* argv[]) {
                 opts.output_driver = args[++i];
             } else if (flag == "--ortho" && i + 1 < args.size()) {
                 opts.reference_orthophoto = args[++i];
+            } else if (flag == "--min-area-m2" && i + 1 < args.size()) {
+                opts.min_area_m2 = std::stod(args[++i]);
             } else if (flag == "--manifest" && i + 1 < args.size()) {
                 manifest_path = args[++i];
             }
@@ -289,6 +294,44 @@ int main(int argc, char* argv[]) {
             }
         }
         auto res = gisk::ops::export_vector(args[2], args[3], opts);
+        if (!res) {
+            return handle_error(res.error());
+        }
+        std::println("{}", res->to_json().dump(2));
+        return 0;
+    }
+
+    if (cmd == "raster-diff") {
+        if (args.size() < 5) {
+            std::println(stderr, "Usage: gisk raster-diff <raster_a> <raster_b> <output_raster> [--clamp-min <val>]");
+            return 1;
+        }
+        gisk::ops::RasterDiffOptions opts;
+        for (std::size_t i = 5; i + 1 < args.size(); ++i) {
+            if (std::string_view(args[i]) == "--clamp-min") {
+                opts.clamp_min = std::stod(args[++i]);
+            }
+        }
+        auto res = gisk::ops::raster_diff(args[2], args[3], args[4], opts);
+        if (!res) {
+            return handle_error(res.error());
+        }
+        std::println("{}", res->to_json().dump(2));
+        return 0;
+    }
+
+    if (cmd == "zonal-stats") {
+        if (args.size() < 5) {
+            std::println(stderr, "Usage: gisk zonal-stats <input_vector> <value_raster> <output_vector> [--prefix <name>]");
+            return 1;
+        }
+        gisk::ops::ZonalStatsOptions opts;
+        for (std::size_t i = 5; i + 1 < args.size(); ++i) {
+            if (std::string_view(args[i]) == "--prefix") {
+                opts.field_prefix = args[++i];
+            }
+        }
+        auto res = gisk::ops::zonal_stats(args[2], args[3], args[4], opts);
         if (!res) {
             return handle_error(res.error());
         }

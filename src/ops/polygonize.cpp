@@ -326,20 +326,25 @@ Result<PolygonizeResult> polygonize(
             }
         }
 
-        if (options.compute_metrics) {
+        if (options.compute_metrics || options.min_area_m2 > 0.0) {
             auto area = calculate_area(*geom, src_srs);
             if (!area) {
                 return std::unexpected(area.error());
             }
-            auto perim = calculate_perimeter(*geom, src_srs);
-            if (!perim) {
-                return std::unexpected(perim.error());
+            if (options.min_area_m2 > 0.0 && area->value < options.min_area_m2) {
+                continue;
             }
-            out_feat->SetField("area_m2", area->value);
-            out_feat->SetField("perimeter_m", perim->value);
-            result.total_area_m2 += area->value;
-            result.total_perimeter_m += perim->value;
-            result.measurement_method = area->method;
+            if (options.compute_metrics) {
+                auto perim = calculate_perimeter(*geom, src_srs);
+                if (!perim) {
+                    return std::unexpected(perim.error());
+                }
+                out_feat->SetField("area_m2", area->value);
+                out_feat->SetField("perimeter_m", perim->value);
+                result.total_area_m2 += area->value;
+                result.total_perimeter_m += perim->value;
+                result.measurement_method = area->method;
+            }
         }
 
         out_feat->SetGeometry(geom.get());

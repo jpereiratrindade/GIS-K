@@ -2,6 +2,7 @@
 #include "gisk/ops/classify.hpp"
 #include "gisk/ops/features.hpp"
 #include "gisk/ops/polygonize.hpp"
+#include "gisk/ops/surface.hpp"
 #include "gisk/server/http_server.hpp"
 #include "gisk/server/job_manager.hpp"
 #include "gisk/server/mcp_server.hpp"
@@ -377,4 +378,60 @@ TEST(Classify, SupervisedKnnTrainSaveAndReloadModel) {
     auto r2 = gisk::ops::classify_raster(ortho2, mask2, infer_opts);
     ASSERT_TRUE(r2.has_value()) << r2.error().format();
     EXPECT_EQ(r2->positive_pixels, 16u);
+}
+
+TEST(Surface, RasterDiffChmAndZonalStats) {
+    gisk::test::TempDir tmp("gisk_chm");
+    const auto dsm_tif = tmp.path() / "dsm.tif";
+    const auto dtm_tif = tmp.path() / "dtm.tif";
+    const auto chm_tif = tmp.path() / "chm.tif";
+    const auto mask_tif = tmp.path() / "mask.tif";
+    const auto poly_gpkg = tmp.path() / "patches.gpkg";
+    const auto enriched_gpkg = tmp.path() / "patches_chm.gpkg";
+
+    gisk::core::ensure_gdal_registered();
+    GDALDriver* drv = GetGDALDriverManager()->GetDriverByName("GTiff");
+    std::array<double, 6> gt = {500000.0, 1.0, 0.0, 7000000.0, 0.0, -1.0};
+    OGRSpatialReference srs;
+    srs.importFromEPSG(31982);
+
+    // DSM: 4x4, top-left 2x2 has elevation 115.0 m, rest 100.0 m
+    // DTM: 2x2 (coarser 2m resolution!) constant 100.0 m -> tests automatic resampling!
+    {
+        gisk::core::UniqueDataset dsm(drv->Create(dsm_tif.c_str(), 4, 4, 1, GDT_Float32, nullptr));
+        dsm->SetGeoTransform(gt.data());
+        dsm->SetSpatialRef(&srs);
+        std::vector<float> vals(16, 100.0f);
+        vals[0] = 115.0f; vals[1] = 115.0f;
+        vals[4] = 115.0f; vals[5] = 115.0f;
+        [[maybe_unused]] auto e = dsm->GetRasterBand(1)->RasterIO(GF_Write, 0, 0, 4, 4, vals.data(), 4, 4, GDT_Float32, 0, 0);
+    }
+    {
+        std::array<double, 6> gt2 = {500000.0, 2.0, 0.0, 7000000.0, 0.0, -2.0};
+        gisk::core::UniqueDataset dtm(drv->Create(dtm_tif.c_str(), 2, 2, 1, GDT_Float32, nullptr));
+        dtm->SetGeoTransform(gt2.data());
+        dtm->SetSpatialRef(&srs);
+        std::vector<float> vals(4, 100.0f);
+        [[maybe_unused]] auto e = dtm->GetRasterBand(1)->RasterIO(GF_Write, 0, 0, 2, 2, vals.data(), 2, 2, GDT_Float32, 0, 0);
+    }
+
+    auto diff = gisk::ops::raster_diff(dsm_tif, dtm_tif, chm_tif, {.clamp_min = 0.0});
+    ASSERT_TRUE(diff.has_value()) << diff.error().format();
+    EXPECT_EQ(diff->width, 4);
+    EXPECT_EQ(diff->height, 4);
+    EXPECT_NEAR(diff->max_value, 15.0, 1e-4);
+    EXPECT_NEAR(diff->min_value, 0.0, 1e-4);
+
+    // Create thematic mask for the 2x2 elevated patch and polygonize
+    std::vector<std::uint8_t> m(16, 0);
+    m[0] = 1; m[1] = 1; m[4] = 1; m[5] = 1;
+    gisk::test::create_test_geotiff(mask_tif, 4, 4, m, 31982, gt);
+    auto poly = gisk::ops::polygonize(mask_tif, poly_gpkg, {.exclude_zero = true});
+    ASSERT_TRUE(poly.has_value()) << poly.error().format();
+    EXPECT_EQ(poly->polygon_count, 1);
+
+    auto zs = gisk::ops::zonal_stats(poly_gpkg, chm_tif, enriched_gpkg, {.field_prefix = "chm"});
+    ASSERT_TRUE(zs.has_value()) << zs.error().format();
+    EXPECT_EQ(zs->feature_count, 1);
+    EXPECT_EQ(zs->enriched_count, 1);
 }

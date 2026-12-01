@@ -6,6 +6,7 @@
 #include "gisk/ops/geometry.hpp"
 #include "gisk/ops/inspect.hpp"
 #include "gisk/ops/polygonize.hpp"
+#include "gisk/ops/surface.hpp"
 #include "gisk/server/preview.hpp"
 #include "gisk/version.hpp"
 
@@ -469,6 +470,7 @@ Result<nlohmann::json> HttpServer::execute_capability(
         opts.output_driver = input.value("output_driver", "GPKG");
         opts.validate_and_fix = input.value("validate_and_fix", true);
         opts.compute_metrics = input.value("compute_metrics", true);
+        opts.min_area_m2 = input.value("min_area_m2", 0.0);
         opts.max_pixels = config_.max_pixels;
 
         if (input.contains("reference_orthophoto") && input["reference_orthophoto"].is_string()) {
@@ -532,6 +534,77 @@ Result<nlohmann::json> HttpServer::execute_capability(
 
         nlohmann::json j = res->to_json();
         if (auto art = artifacts_.register_local(out_p, "exported_vector", opts.output_driver, config_.allowed_roots)) {
+            j["output_artifact"] = art->to_json();
+        }
+        return j;
+    }
+
+    if (cap_id == "gisk.raster_diff") {
+        if (!input.contains("raster_a") || !input.contains("raster_b")) {
+            return make_error(ErrorCode::InvalidArgument, "Missing 'raster_a' or 'raster_b'");
+        }
+        auto ra = artifacts_.resolve_input(input["raster_a"].get<std::string>(), config_.allowed_roots);
+        if (!ra) return std::unexpected(ra.error());
+        auto rb = artifacts_.resolve_input(input["raster_b"].get<std::string>(), config_.allowed_roots);
+        if (!rb) return std::unexpected(rb.error());
+
+        std::filesystem::path out_p;
+        if (input.contains("output_raster") && !input["output_raster"].get<std::string>().empty()) {
+            out_p = input["output_raster"].get<std::string>();
+            if (!core::is_path_within_roots(out_p, config_.allowed_roots)) {
+                return make_error(ErrorCode::PathTraversalDenied, "output_raster outside allowed_roots");
+            }
+        } else {
+            out_p = artifacts_.allocate_output_path("raster_diff.tif");
+        }
+
+        ops::RasterDiffOptions opts;
+        opts.band_a = input.value("band_a", 1);
+        opts.band_b = input.value("band_b", 1);
+        if (input.contains("clamp_min") && !input["clamp_min"].is_null()) {
+            opts.clamp_min = input["clamp_min"].get<double>();
+        }
+        opts.max_pixels = config_.max_pixels;
+        opts.stop_token = st;
+
+        auto res = ops::raster_diff(*ra, *rb, out_p, opts);
+        if (!res) return std::unexpected(res.error());
+        nlohmann::json j = res->to_json();
+        if (auto art = artifacts_.register_local(out_p, "raster_diff", "GeoTIFF", config_.allowed_roots)) {
+            j["output_artifact"] = art->to_json();
+        }
+        return j;
+    }
+
+    if (cap_id == "gisk.zonal_stats") {
+        if (!input.contains("input_vector") || !input.contains("value_raster")) {
+            return make_error(ErrorCode::InvalidArgument, "Missing 'input_vector' or 'value_raster'");
+        }
+        auto iv = artifacts_.resolve_input(input["input_vector"].get<std::string>(), config_.allowed_roots);
+        if (!iv) return std::unexpected(iv.error());
+        auto vr = artifacts_.resolve_input(input["value_raster"].get<std::string>(), config_.allowed_roots);
+        if (!vr) return std::unexpected(vr.error());
+
+        std::filesystem::path out_p;
+        if (input.contains("output_vector") && !input["output_vector"].get<std::string>().empty()) {
+            out_p = input["output_vector"].get<std::string>();
+            if (!core::is_path_within_roots(out_p, config_.allowed_roots)) {
+                return make_error(ErrorCode::PathTraversalDenied, "output_vector outside allowed_roots");
+            }
+        } else {
+            out_p = artifacts_.allocate_output_path("zonal_stats.gpkg");
+        }
+
+        ops::ZonalStatsOptions opts;
+        opts.band_index = input.value("band_index", 1);
+        opts.field_prefix = input.value("field_prefix", "val");
+        opts.compute_shape_index = input.value("compute_shape_index", true);
+        opts.stop_token = st;
+
+        auto res = ops::zonal_stats(*iv, *vr, out_p, opts);
+        if (!res) return std::unexpected(res.error());
+        nlohmann::json j = res->to_json();
+        if (auto art = artifacts_.register_local(out_p, "zonal_stats", "GPKG", config_.allowed_roots)) {
             j["output_artifact"] = art->to_json();
         }
         return j;

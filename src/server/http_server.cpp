@@ -12,6 +12,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <openssl/crypto.h>
+#include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -23,7 +24,6 @@
 #include <cstring>
 #include <format>
 #include <fstream>
-#include <print>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -32,7 +32,7 @@ namespace gisk::server {
 
 namespace {
 
-constexpr std::size_t kMaxRequestBytes = 4 * 1024 * 1024; // 4 MiB
+constexpr std::size_t kMaxRequestBytes = 32 * 1024 * 1024; // 32 MiB (allows GeoTIFF/GPKG upload)
 
 struct HttpRequest {
     std::string method;
@@ -106,9 +106,39 @@ std::flat_map<std::string, std::string> parse_query(std::string_view q) {
     return params;
 }
 
+std::optional<std::vector<std::byte>> base64_decode(std::string_view b64) {
+    std::string clean;
+    clean.reserve(b64.size());
+    for (const char c : b64) {
+        if (!std::isspace(static_cast<unsigned char>(c))) {
+            clean.push_back(c);
+        }
+    }
+    if (clean.empty()) {
+        return std::vector<std::byte>{};
+    }
+    if (clean.size() % 4 != 0) {
+        return std::nullopt;
+    }
+    std::vector<std::byte> out((clean.size() / 4) * 3);
+    const int dec_len = EVP_DecodeBlock(
+        reinterpret_cast<unsigned char*>(out.data()),
+        reinterpret_cast<const unsigned char*>(clean.data()),
+        static_cast<int>(clean.size()));
+    if (dec_len < 0) {
+        return std::nullopt;
+    }
+    std::size_t actual = static_cast<std::size_t>(dec_len);
+    if (clean.size() >= 1 && clean[clean.size() - 1] == '=') actual--;
+    if (clean.size() >= 2 && clean[clean.size() - 2] == '=') actual--;
+    out.resize(actual);
+    return out;
+}
+
 std::string status_text(int code) {
     switch (code) {
         case 200: return "OK";
+        case 201: return "Created";
         case 202: return "Accepted";
         case 400: return "Bad Request";
         case 401: return "Unauthorized";
@@ -116,7 +146,9 @@ std::string status_text(int code) {
         case 404: return "Not Found";
         case 413: return "Payload Too Large";
         case 422: return "Unprocessable Entity";
+        case 429: return "Too Many Requests";
         case 500: return "Internal Server Error";
+        case 503: return "Service Unavailable";
     }
     return "OK";
 }
@@ -179,7 +211,7 @@ bool send_all(int fd, std::string_view data) {
 bool read_http_request(int fd, HttpRequest& req, int& err_status) {
     std::string buf;
     buf.reserve(4096);
-    std::array<char, 4096> chunk{};
+    std::array<char, 8192> chunk{};
     std::size_t header_end = std::string::npos;
 
     while (header_end == std::string::npos) {
@@ -263,14 +295,60 @@ bool read_http_request(int fd, HttpRequest& req, int& err_status) {
     return true;
 }
 
+nlohmann::json build_openapi_spec() {
+    return {
+        {"openapi", "3.1.0"},
+        {"info", {
+            {"title", "GIS-K REST API"},
+            {"version", kVersion},
+            {"description", "Autonomous geospatial computation kernel REST API (GIS-K-DEV-002)."},
+            {"license", {{"name", "GPL-3.0"}}},
+        }},
+        {"components", {
+            {"securitySchemes", {
+                {"bearerAuth", {
+                    {"type", "http"},
+                    {"scheme", "bearer"},
+                }},
+            }},
+        }},
+        {"security", nlohmann::json::array({{{"bearerAuth", nlohmann::json::array()}}})},
+        {"paths", {
+            {"/health", {{"get", {{"summary", "Liveness check"}, {"security", nlohmann::json::array()}}}}},
+            {"/ready", {{"get", {{"summary", "Operational readiness check"}, {"security", nlohmann::json::array()}}}}},
+            {"/v1/info", {{"get", {{"summary", "Identity and runtime versions"}}}}},
+            {"/v1/capabilities", {{"get", {{"summary", "List geospatial capability catalog"}}}}},
+            {"/v1/capabilities/{id}", {{"get", {{"summary", "Get single capability contract"}}}}},
+            {"/v1/artifacts", {
+                {"get", {{"summary", "List registered/uploaded artifacts"}}},
+                {"post", {{"summary", "Register local authorized artifact or upload remote artifact"}}},
+            }},
+            {"/v1/artifacts/{id}", {{"get", {{"summary", "Get artifact metadata and integrity hash"}}}}},
+            {"/v1/artifacts/{id}/download", {{"get", {{"summary", "Download artifact file or sidecar"}}}}},
+            {"/v1/jobs", {
+                {"get", {{"summary", "List jobs"}}},
+                {"post", {{"summary", "Submit synchronous or asynchronous capability execution"}}},
+            }},
+            {"/v1/jobs/{id}", {{"get", {{"summary", "Get job status"}}}}},
+            {"/v1/jobs/{id}/results", {{"get", {{"summary", "Get job execution results"}}}}},
+            {"/v1/jobs/{id}/manifest", {{"get", {{"summary", "Get job provenance manifest"}}}}},
+            {"/v1/jobs/{id}/cancel", {{"post", {{"summary", "Request job cancellation"}}}}},
+            {"/mcp", {{"post", {{"summary", "Streamable HTTP MCP JSON-RPC 2.0 endpoint"}}}}},
+        }},
+    };
+}
+
 } // namespace
 
 HttpServer::HttpServer(HttpServerConfig config)
     : config_(std::move(config)),
-      jobs_(config_.worker_threads) {
+      artifacts_(config_.state_dir),
+      jobs_(config_.worker_threads, 64, config_.state_dir),
+      mcp_({.allowed_roots = config_.allowed_roots, .max_pixels = config_.max_pixels}) {
     if (config_.api_token.empty()) {
         config_.api_token = generate_token();
     }
+    [[maybe_unused]] auto init_res = artifacts_.init();
 }
 
 HttpServer::~HttpServer() = default;
@@ -286,6 +364,183 @@ std::string HttpServer::generate_token() {
         std::format_to(std::back_inserter(out), "{:02x}", b);
     }
     return out;
+}
+
+Result<nlohmann::json> HttpServer::execute_capability(
+    const std::string& cap_id,
+    const nlohmann::json& input,
+    std::stop_token st) {
+    if (cap_id == "gisk.inspect_raster") {
+        if (!input.contains("path")) {
+            return make_error(ErrorCode::InvalidArgument, "Missing 'path'");
+        }
+        auto resolved = artifacts_.resolve_input(input["path"].get<std::string>(), config_.allowed_roots);
+        if (!resolved) return std::unexpected(resolved.error());
+        ops::InspectOptions opts;
+        opts.compute_statistics = input.value("compute_statistics", false);
+        auto res = ops::inspect_raster(*resolved, opts);
+        if (!res) return std::unexpected(res.error());
+        return res->to_json();
+    }
+
+    if (cap_id == "gisk.inspect_vector") {
+        if (!input.contains("path")) {
+            return make_error(ErrorCode::InvalidArgument, "Missing 'path'");
+        }
+        auto resolved = artifacts_.resolve_input(input["path"].get<std::string>(), config_.allowed_roots);
+        if (!resolved) return std::unexpected(resolved.error());
+        auto res = ops::inspect_vector(*resolved);
+        if (!res) return std::unexpected(res.error());
+        return res->to_json();
+    }
+
+    if (cap_id == "gisk.validate_geometry") {
+        if (!input.contains("path")) {
+            return make_error(ErrorCode::InvalidArgument, "Missing 'path'");
+        }
+        auto resolved = artifacts_.resolve_input(input["path"].get<std::string>(), config_.allowed_roots);
+        if (!resolved) return std::unexpected(resolved.error());
+        auto res = ops::validate_geometry(*resolved, input.value("layer_name", ""));
+        if (!res) return std::unexpected(res.error());
+        return res->to_json();
+    }
+
+    if (cap_id == "gisk.measure_vector") {
+        if (!input.contains("path")) {
+            return make_error(ErrorCode::InvalidArgument, "Missing 'path'");
+        }
+        auto resolved = artifacts_.resolve_input(input["path"].get<std::string>(), config_.allowed_roots);
+        if (!resolved) return std::unexpected(resolved.error());
+        auto res = ops::measure_vector_layer(*resolved, input.value("layer_name", ""));
+        if (!res) return std::unexpected(res.error());
+        return res->to_json();
+    }
+
+    if (cap_id == "gisk.classify_raster") {
+        if (!input.contains("input_raster")) {
+            return make_error(ErrorCode::InvalidArgument, "Missing 'input_raster'");
+        }
+        auto in_p = artifacts_.resolve_input(input["input_raster"].get<std::string>(), config_.allowed_roots);
+        if (!in_p) return std::unexpected(in_p.error());
+
+        std::filesystem::path out_p;
+        if (input.contains("output_mask") && !input["output_mask"].get<std::string>().empty()) {
+            out_p = input["output_mask"].get<std::string>();
+            if (!core::is_path_within_roots(out_p, config_.allowed_roots)) {
+                return make_error(ErrorCode::PathTraversalDenied, "output_mask outside allowed_roots");
+            }
+        } else {
+            out_p = artifacts_.allocate_output_path("thematic_mask.tif");
+        }
+
+        ops::ClassifyOptions opts;
+        const std::string m = input.value("method", "arboreal_exg");
+        opts.method = (m == "unsupervised_kmeans")
+            ? ops::ClassifyMethod::UnsupervisedKMeans
+            : ops::ClassifyMethod::ArborealExG;
+        opts.exg_threshold = input.value("exg_threshold", 0.08);
+        opts.ngrdi_threshold = input.value("ngrdi_threshold", 0.0);
+        opts.min_luma = input.value("min_luma", 15.0);
+        opts.morph_radius = input.value("morph_radius", 1);
+        opts.clusters = input.value("clusters", 3);
+        opts.seed = input.value("seed", 42ULL);
+        opts.max_pixels = config_.max_pixels;
+        opts.stop_token = st;
+
+        auto res = ops::classify_raster(*in_p, out_p, opts);
+        if (!res) return std::unexpected(res.error());
+
+        nlohmann::json j = res->to_json();
+        if (auto art = artifacts_.register_local(out_p, "thematic_mask", "GeoTIFF", config_.allowed_roots)) {
+            j["output_artifact"] = art->to_json();
+        }
+        return j;
+    }
+
+    if (cap_id == "gisk.polygonize") {
+        if (!input.contains("input_raster")) {
+            return make_error(ErrorCode::InvalidArgument, "Missing 'input_raster'");
+        }
+        auto in_p = artifacts_.resolve_input(input["input_raster"].get<std::string>(), config_.allowed_roots);
+        if (!in_p) return std::unexpected(in_p.error());
+
+        ops::PolygonizeOptions opts;
+        opts.band_index = input.value("band_index", 1);
+        opts.connectedness_8 = input.value("connectedness_8", false);
+        opts.exclude_zero = input.value("exclude_zero", true);
+        opts.output_driver = input.value("output_driver", "GPKG");
+        opts.validate_and_fix = input.value("validate_and_fix", true);
+        opts.compute_metrics = input.value("compute_metrics", true);
+        opts.max_pixels = config_.max_pixels;
+
+        if (input.contains("reference_orthophoto") && input["reference_orthophoto"].is_string()) {
+            const std::string rp = input["reference_orthophoto"].get<std::string>();
+            if (!rp.empty()) {
+                auto ref_p = artifacts_.resolve_input(rp, config_.allowed_roots);
+                if (!ref_p) return std::unexpected(ref_p.error());
+                opts.reference_orthophoto = *ref_p;
+            }
+        }
+
+        std::filesystem::path out_p;
+        if (input.contains("output_vector") && !input["output_vector"].get<std::string>().empty()) {
+            out_p = input["output_vector"].get<std::string>();
+            if (!core::is_path_within_roots(out_p, config_.allowed_roots)) {
+                return make_error(ErrorCode::PathTraversalDenied, "output_vector outside allowed_roots");
+            }
+        } else {
+            const std::string ext = (opts.output_driver == "GeoJSON") ? ".geojson"
+                                  : (opts.output_driver == "ESRI Shapefile") ? ".shp"
+                                  : ".gpkg";
+            out_p = artifacts_.allocate_output_path("polygons" + ext);
+        }
+
+        auto res = ops::polygonize(*in_p, out_p, opts);
+        if (!res) return std::unexpected(res.error());
+
+        nlohmann::json j = res->to_json();
+        if (auto art = artifacts_.register_local(out_p, "output_vector", opts.output_driver, config_.allowed_roots)) {
+            j["output_artifact"] = art->to_json();
+        }
+        return j;
+    }
+
+    if (cap_id == "gisk.export_vector") {
+        if (!input.contains("input_vector")) {
+            return make_error(ErrorCode::InvalidArgument, "Missing 'input_vector'");
+        }
+        auto in_p = artifacts_.resolve_input(input["input_vector"].get<std::string>(), config_.allowed_roots);
+        if (!in_p) return std::unexpected(in_p.error());
+
+        ops::ExportVectorOptions opts;
+        opts.output_driver = input.value("output_driver", "GPKG");
+        opts.layer_name = input.value("layer_name", "");
+
+        std::filesystem::path out_p;
+        if (input.contains("output_vector") && !input["output_vector"].get<std::string>().empty()) {
+            out_p = input["output_vector"].get<std::string>();
+            if (!core::is_path_within_roots(out_p, config_.allowed_roots)) {
+                return make_error(ErrorCode::PathTraversalDenied, "output_vector outside allowed_roots");
+            }
+        } else {
+            const std::string ext = (opts.output_driver == "GeoJSON") ? ".geojson"
+                                  : (opts.output_driver == "ESRI Shapefile") ? ".shp"
+                                  : ".gpkg";
+            out_p = artifacts_.allocate_output_path("export" + ext);
+        }
+
+        auto res = ops::export_vector(*in_p, out_p, opts);
+        if (!res) return std::unexpected(res.error());
+
+        nlohmann::json j = res->to_json();
+        if (auto art = artifacts_.register_local(out_p, "exported_vector", opts.output_driver, config_.allowed_roots)) {
+            j["output_artifact"] = art->to_json();
+        }
+        return j;
+    }
+
+    return make_error(ErrorCode::InvalidArgument,
+                      std::format("Unknown capability: {}", cap_id));
 }
 
 Result<void> HttpServer::run(std::stop_token stop_token) {
@@ -327,8 +582,6 @@ Result<void> HttpServer::run(std::stop_token stop_token) {
         if ((pfd.revents & POLLIN) != 0) {
             const int cfd = ::accept(srv_fd, nullptr, nullptr);
             if (cfd >= 0) {
-                // Reap finished threads periodically
-                std::erase_if(client_threads, [](const std::jthread&) { return false; });
                 if (client_threads.size() > 64) {
                     client_threads.clear();
                 }
@@ -342,7 +595,7 @@ Result<void> HttpServer::run(std::stop_token stop_token) {
 }
 
 void HttpServer::handle_client(int client_fd) {
-    timeval tv{30, 0};
+    timeval tv{60, 0};
     ::setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     ::setsockopt(client_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
@@ -375,14 +628,23 @@ void HttpServer::handle_client(int client_fd) {
         return;
     }
 
-    // Public liveness endpoint
-    if (req.method == "GET" && req.path == "/api/v1/health") {
+    // Public liveness and readiness endpoints (§5.2)
+    if (req.method == "GET" && (req.path == "/health" || req.path == "/api/v1/health")) {
         send_resp(json_response(200, {
             {"status", "ok"},
             {"service", "GIS-K"},
             {"version", kVersion},
+        }));
+        ::close(client_fd);
+        return;
+    }
+    if (req.method == "GET" && req.path == "/ready") {
+        send_resp(json_response(200, {
+            {"status", "ready"},
+            {"service", "GIS-K"},
+            {"version", kVersion},
             {"gdal_version", gdal_version()},
-            {"constitution_id", kConstitutionId},
+            {"capabilities_count", core::CapabilityCatalog::all().size()},
         }));
         ::close(client_fd);
         return;
@@ -408,14 +670,6 @@ void HttpServer::handle_client(int client_fd) {
         return;
     }
 
-    auto check_path_allowed = [&](const std::filesystem::path& p) -> Result<void> {
-        if (!core::is_path_within_roots(p, config_.allowed_roots)) {
-            return make_error(ErrorCode::PathTraversalDenied,
-                              std::format("Path '{}' is outside authorized roots", p.string()));
-        }
-        return {};
-    };
-
     auto parse_json_body = [&]() -> Result<nlohmann::json> {
         try {
             return nlohmann::json::parse(req.body.empty() ? "{}" : req.body);
@@ -427,261 +681,222 @@ void HttpServer::handle_client(int client_fd) {
 
     HttpResponse resp = json_response(404, {{"error", "NOT_FOUND"}});
 
-    if (req.method == "GET" && req.path == "/api/v1/catalog") {
+    if (req.method == "GET" && req.path == "/v1/info") {
+        resp = json_response(200, {
+            {"service", "GIS-K"},
+            {"version", kVersion},
+            {"constitution_id", kConstitutionId},
+            {"gdal_version", gdal_version()},
+        });
+    } else if (req.method == "GET" && req.path == "/v1/openapi.json") {
+        resp = json_response(200, build_openapi_spec());
+    } else if (req.method == "GET" && (req.path == "/v1/capabilities" || req.path == "/api/v1/catalog")) {
         resp = json_response(200, core::CapabilityCatalog::to_json());
-    } else if (req.method == "POST" && req.path == "/api/v1/inspect/raster") {
-        auto body = parse_json_body();
-        if (!body) {
-            resp = error_response(body.error());
-        } else if (!body->contains("path")) {
-            resp = error_response(Error{ErrorCode::InvalidArgument, "Missing 'path'"});
+    } else if (req.method == "GET" && req.path.starts_with("/v1/capabilities/")) {
+        const std::string cap_id = req.path.substr(std::string_view("/v1/capabilities/").size());
+        if (auto found = core::CapabilityCatalog::find(cap_id)) {
+            resp = json_response(200, found->to_json());
         } else {
-            const std::filesystem::path p = (*body)["path"].get<std::string>();
-            if (auto chk = check_path_allowed(p); !chk) {
-                resp = error_response(chk.error());
-            } else {
-                ops::InspectOptions opts;
-                opts.compute_statistics = body->value("compute_statistics", false);
-                auto res = ops::inspect_raster(p, opts);
-                resp = res ? json_response(200, res->to_json()) : error_response(res.error());
-            }
+            resp = json_response(404, {{"error", "CAPABILITY_NOT_FOUND"}});
         }
-    } else if (req.method == "POST" && req.path == "/api/v1/inspect/vector") {
+    } else if (req.method == "POST" && req.path == "/v1/artifacts") {
         auto body = parse_json_body();
         if (!body) {
             resp = error_response(body.error());
-        } else if (!body->contains("path")) {
-            resp = error_response(Error{ErrorCode::InvalidArgument, "Missing 'path'"});
-        } else {
-            const std::filesystem::path p = (*body)["path"].get<std::string>();
-            if (auto chk = check_path_allowed(p); !chk) {
-                resp = error_response(chk.error());
+        } else if (body->contains("path")) {
+            auto rec = artifacts_.register_local(
+                (*body)["path"].get<std::string>(),
+                body->value("role", "dataset"),
+                body->value("format", ""),
+                config_.allowed_roots);
+            resp = rec ? json_response(201, rec->to_json()) : error_response(rec.error());
+        } else if (body->contains("filename") && body->contains("content_base64")) {
+            auto bytes = base64_decode((*body)["content_base64"].get<std::string>());
+            if (!bytes) {
+                resp = error_response(Error{ErrorCode::InvalidArgument, "Invalid base64 payload"});
             } else {
-                auto res = ops::inspect_vector(p);
-                resp = res ? json_response(200, res->to_json()) : error_response(res.error());
+                auto rec = artifacts_.store_uploaded(
+                    (*body)["filename"].get<std::string>(),
+                    *bytes,
+                    body->value("role", "uploaded"));
+                resp = rec ? json_response(201, rec->to_json()) : error_response(rec.error());
             }
-        }
-    } else if (req.method == "POST" && req.path == "/api/v1/validate-geometry") {
-        auto body = parse_json_body();
-        if (!body) {
-            resp = error_response(body.error());
-        } else if (!body->contains("path")) {
-            resp = error_response(Error{ErrorCode::InvalidArgument, "Missing 'path'"});
         } else {
-            const std::filesystem::path p = (*body)["path"].get<std::string>();
-            if (auto chk = check_path_allowed(p); !chk) {
-                resp = error_response(chk.error());
-            } else {
-                auto res = ops::validate_geometry(p, body->value("layer_name", ""));
-                resp = res ? json_response(200, res->to_json()) : error_response(res.error());
-            }
+            resp = error_response(Error{ErrorCode::InvalidArgument, "Provide 'path' or ('filename' + 'content_base64')"});
         }
-    } else if (req.method == "POST" && req.path == "/api/v1/measure") {
-        auto body = parse_json_body();
-        if (!body) {
-            resp = error_response(body.error());
-        } else if (!body->contains("path")) {
-            resp = error_response(Error{ErrorCode::InvalidArgument, "Missing 'path'"});
-        } else {
-            const std::filesystem::path p = (*body)["path"].get<std::string>();
-            if (auto chk = check_path_allowed(p); !chk) {
-                resp = error_response(chk.error());
-            } else {
-                auto res = ops::measure_vector_layer(p, body->value("layer_name", ""));
-                resp = res ? json_response(200, res->to_json()) : error_response(res.error());
-            }
+    } else if (req.method == "GET" && req.path == "/v1/artifacts") {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& a : artifacts_.list()) {
+            arr.push_back(a.to_json());
         }
-    } else if (req.method == "POST" && req.path == "/api/v1/classify") {
-        auto body = parse_json_body();
-        if (!body) {
-            resp = error_response(body.error());
-        } else if (!body->contains("input_raster") || !body->contains("output_mask")) {
-            resp = error_response(Error{ErrorCode::InvalidArgument, "Missing 'input_raster' or 'output_mask'"});
+        resp = json_response(200, {{"artifacts", std::move(arr)}});
+    } else if (req.method == "GET" && req.path.starts_with("/v1/artifacts/") && req.path.ends_with("/download")) {
+        constexpr std::string_view prefix = "/v1/artifacts/";
+        constexpr std::string_view suffix = "/download";
+        const std::string aid = req.path.substr(prefix.size(), req.path.size() - prefix.size() - suffix.size());
+        auto rec = artifacts_.get(aid);
+        if (!rec) {
+            resp = json_response(404, {{"error", "ARTIFACT_NOT_FOUND"}});
         } else {
-            const std::filesystem::path in_p = (*body)["input_raster"].get<std::string>();
-            const std::filesystem::path out_p = (*body)["output_mask"].get<std::string>();
-            auto c1 = check_path_allowed(in_p);
-            auto c2 = check_path_allowed(out_p);
-            if (!c1) {
-                resp = error_response(c1.error());
-            } else if (!c2) {
-                resp = error_response(c2.error());
-            } else {
-                ops::ClassifyOptions opts;
-                const std::string m = body->value("method", "arboreal_exg");
-                opts.method = (m == "unsupervised_kmeans")
-                    ? ops::ClassifyMethod::UnsupervisedKMeans
-                    : ops::ClassifyMethod::ArborealExG;
-                opts.exg_threshold = body->value("exg_threshold", 0.08);
-                opts.ngrdi_threshold = body->value("ngrdi_threshold", 0.0);
-                opts.min_luma = body->value("min_luma", 15.0);
-                opts.morph_radius = body->value("morph_radius", 1);
-                opts.clusters = body->value("clusters", 3);
-                opts.seed = body->value("seed", 42ULL);
-                opts.max_pixels = config_.max_pixels;
-
-                if (body->value("async", false)) {
-                    auto job_id = jobs_.submit("classify_raster", [in_p, out_p, opts](std::stop_token st) mutable -> Result<nlohmann::json> {
-                        opts.stop_token = st;
-                        auto r = ops::classify_raster(in_p, out_p, opts);
-                        if (!r) return std::unexpected(r.error());
-                        return r->to_json();
-                    });
-                    resp = job_id
-                        ? json_response(202, {{"job_id", *job_id}, {"state", "queued"}})
-                        : error_response(job_id.error());
-                } else {
-                    auto res = ops::classify_raster(in_p, out_p, opts);
-                    resp = res ? json_response(200, res->to_json()) : error_response(res.error());
+            std::filesystem::path target_file = rec->path;
+            const auto qp = parse_query(req.query);
+            if (auto it = qp.find("sidecar"); it != qp.end() && !it->second.empty()) {
+                bool matched = false;
+                for (const auto& sc : rec->sidecar_files) {
+                    if (std::filesystem::path(sc).extension() == it->second) {
+                        target_file = sc;
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched) {
+                    resp = json_response(404, {{"error", "SIDECAR_NOT_FOUND"}});
+                    send_resp(resp);
+                    ::close(client_fd);
+                    return;
                 }
             }
+            std::ifstream f(target_file, std::ios::binary);
+            if (!f.is_open()) {
+                resp = error_response(Error{ErrorCode::IoError, "Cannot open artifact file"});
+            } else {
+                std::ostringstream ss;
+                ss << f.rdbuf();
+                resp = HttpResponse{
+                    .status = 200,
+                    .content_type = "application/octet-stream",
+                    .body = ss.str(),
+                    .extra_headers = std::format(
+                        "Content-Disposition: attachment; filename=\"{}\"\r\n",
+                        target_file.filename().string()),
+                };
+            }
         }
-    } else if (req.method == "POST" && req.path == "/api/v1/polygonize") {
+    } else if (req.method == "GET" && req.path.starts_with("/v1/artifacts/")) {
+        const std::string aid = req.path.substr(std::string_view("/v1/artifacts/").size());
+        if (auto rec = artifacts_.get(aid)) {
+            resp = json_response(200, rec->to_json());
+        } else {
+            resp = json_response(404, {{"error", "ARTIFACT_NOT_FOUND"}});
+        }
+    } else if (req.method == "POST" && req.path == "/v1/jobs") {
         auto body = parse_json_body();
         if (!body) {
             resp = error_response(body.error());
-        } else if (!body->contains("input_raster") || !body->contains("output_vector")) {
-            resp = error_response(Error{ErrorCode::InvalidArgument, "Missing 'input_raster' or 'output_vector'"});
+        } else if (!body->contains("capability")) {
+            resp = error_response(Error{ErrorCode::InvalidArgument, "Missing 'capability'"});
         } else {
-            const std::filesystem::path in_p = (*body)["input_raster"].get<std::string>();
-            const std::filesystem::path out_p = (*body)["output_vector"].get<std::string>();
-            auto c1 = check_path_allowed(in_p);
-            auto c2 = check_path_allowed(out_p);
-            std::optional<std::filesystem::path> ortho_p;
-            if (body->contains("reference_orthophoto") && !(*body)["reference_orthophoto"].is_null()) {
-                const std::string op = (*body)["reference_orthophoto"].get<std::string>();
-                if (!op.empty()) {
-                    ortho_p = op;
-                    if (auto c3 = check_path_allowed(*ortho_p); !c3) {
-                        resp = error_response(c3.error());
-                        send_resp(resp);
-                        ::close(client_fd);
-                        return;
+            const std::string cap_id = (*body)["capability"].get<std::string>();
+            const nlohmann::json input = body->value("input", nlohmann::json::object());
+            const bool is_async = body->value("async", true);
+
+            if (is_async) {
+                auto jid = jobs_.submit(cap_id, [this, cap_id, input](std::stop_token st) {
+                    return execute_capability(cap_id, input, st);
+                });
+                if (!jid) {
+                    resp = error_response(jid.error());
+                } else {
+                    auto rec = jobs_.get(*jid);
+                    resp = json_response(202, rec ? rec->to_json() : nlohmann::json{{"id", *jid}, {"state", "QUEUED"}});
+                }
+            } else {
+                auto jid = jobs_.submit(cap_id, [this, cap_id, input](std::stop_token st) {
+                    return execute_capability(cap_id, input, st);
+                });
+                if (!jid) {
+                    resp = error_response(jid.error());
+                } else {
+                    // Wait synchronously for completion
+                    while (true) {
+                        auto rec = jobs_.get(*jid);
+                        if (rec && (rec->state == JobState::Succeeded ||
+                                    rec->state == JobState::Failed ||
+                                    rec->state == JobState::Cancelled)) {
+                            resp = (rec->state == JobState::Succeeded)
+                                ? json_response(200, rec->to_json())
+                                : json_response(422, rec->to_json());
+                            break;
+                        }
+                        std::this_thread::sleep_for(std::chrono::milliseconds(15));
                     }
                 }
             }
-            if (!c1) {
-                resp = error_response(c1.error());
-            } else if (!c2) {
-                resp = error_response(c2.error());
-            } else {
-                ops::PolygonizeOptions opts;
-                opts.band_index = body->value("band_index", 1);
-                opts.connectedness_8 = body->value("connectedness_8", false);
-                opts.exclude_zero = body->value("exclude_zero", true);
-                opts.output_driver = body->value("output_driver", "GPKG");
-                opts.validate_and_fix = body->value("validate_and_fix", true);
-                opts.compute_metrics = body->value("compute_metrics", true);
-                opts.reference_orthophoto = ortho_p;
-                opts.max_pixels = config_.max_pixels;
-                if (body->contains("class_labels") && (*body)["class_labels"].is_object()) {
-                    for (const auto& [k, v] : (*body)["class_labels"].items()) {
-                        try {
-                            opts.class_labels.emplace(std::stoll(k), v.get<std::string>());
-                        } catch (...) {}
-                    }
-                }
-
-                if (body->value("async", false)) {
-                    auto job_id = jobs_.submit("polygonize", [in_p, out_p, opts](std::stop_token) -> Result<nlohmann::json> {
-                        auto r = ops::polygonize(in_p, out_p, opts);
-                        if (!r) return std::unexpected(r.error());
-                        return r->to_json();
-                    });
-                    resp = job_id
-                        ? json_response(202, {{"job_id", *job_id}, {"state", "queued"}})
-                        : error_response(job_id.error());
-                } else {
-                    auto res = ops::polygonize(in_p, out_p, opts);
-                    resp = res ? json_response(200, res->to_json()) : error_response(res.error());
-                }
-            }
         }
-    } else if (req.method == "POST" && req.path == "/api/v1/export-vector") {
-        auto body = parse_json_body();
-        if (!body) {
-            resp = error_response(body.error());
-        } else if (!body->contains("input_vector") || !body->contains("output_vector")) {
-            resp = error_response(Error{ErrorCode::InvalidArgument, "Missing 'input_vector' or 'output_vector'"});
-        } else {
-            const std::filesystem::path in_p = (*body)["input_vector"].get<std::string>();
-            const std::filesystem::path out_p = (*body)["output_vector"].get<std::string>();
-            auto c1 = check_path_allowed(in_p);
-            auto c2 = check_path_allowed(out_p);
-            if (!c1) {
-                resp = error_response(c1.error());
-            } else if (!c2) {
-                resp = error_response(c2.error());
-            } else {
-                ops::ExportVectorOptions opts;
-                opts.output_driver = body->value("output_driver", "GPKG");
-                opts.layer_name = body->value("layer_name", "");
-                auto res = ops::export_vector(in_p, out_p, opts);
-                resp = res ? json_response(200, res->to_json()) : error_response(res.error());
-            }
-        }
-    } else if (req.method == "GET" && req.path == "/api/v1/jobs") {
+    } else if (req.method == "GET" && (req.path == "/v1/jobs" || req.path == "/api/v1/jobs")) {
         nlohmann::json arr = nlohmann::json::array();
         for (const auto& j : jobs_.list()) {
             arr.push_back(j.to_json());
         }
         resp = json_response(200, {{"jobs", std::move(arr)}});
-    } else if (req.method == "GET" && req.path.starts_with("/api/v1/jobs/")) {
-        const std::string job_id = req.path.substr(std::string_view("/api/v1/jobs/").size());
-        if (auto job = jobs_.get(job_id)) {
+    } else if (req.method == "GET" && req.path.starts_with("/v1/jobs/") && req.path.ends_with("/results")) {
+        constexpr std::string_view prefix = "/v1/jobs/";
+        constexpr std::string_view suffix = "/results";
+        const std::string jid = req.path.substr(prefix.size(), req.path.size() - prefix.size() - suffix.size());
+        if (auto job = jobs_.get(jid)) {
+            resp = json_response(200, {
+                {"job_id", job->id},
+                {"state", to_string(job->state)},
+                {"result", job->result},
+            });
+        } else {
+            resp = json_response(404, {{"error", "JOB_NOT_FOUND"}});
+        }
+    } else if (req.method == "GET" && req.path.starts_with("/v1/jobs/") && req.path.ends_with("/manifest")) {
+        constexpr std::string_view prefix = "/v1/jobs/";
+        constexpr std::string_view suffix = "/manifest";
+        const std::string jid = req.path.substr(prefix.size(), req.path.size() - prefix.size() - suffix.size());
+        if (auto job = jobs_.get(jid)) {
+            nlohmann::json manifest = job->result.contains("manifest") ? job->result["manifest"] : job->result;
+            resp = json_response(200, {
+                {"job_id", job->id},
+                {"state", to_string(job->state)},
+                {"manifest", std::move(manifest)},
+            });
+        } else {
+            resp = json_response(404, {{"error", "JOB_NOT_FOUND"}});
+        }
+    } else if (req.method == "POST" && req.path.starts_with("/v1/jobs/") && req.path.ends_with("/cancel")) {
+        constexpr std::string_view prefix = "/v1/jobs/";
+        constexpr std::string_view suffix = "/cancel";
+        const std::string jid = req.path.substr(prefix.size(), req.path.size() - prefix.size() - suffix.size());
+        if (jobs_.cancel(jid)) {
+            resp = json_response(200, {{"job_id", jid}, {"cancel_requested", true}});
+        } else {
+            resp = json_response(404, {{"error", "JOB_NOT_FOUND_OR_TERMINAL"}});
+        }
+    } else if (req.method == "GET" && req.path.starts_with("/v1/jobs/")) {
+        const std::string jid = req.path.substr(std::string_view("/v1/jobs/").size());
+        if (auto job = jobs_.get(jid)) {
             resp = json_response(200, job->to_json());
         } else {
             resp = json_response(404, {{"error", "JOB_NOT_FOUND"}});
         }
-    } else if (req.method == "POST" && req.path.starts_with("/api/v1/jobs/") && req.path.ends_with("/cancel")) {
-        constexpr std::string_view prefix = "/api/v1/jobs/";
-        constexpr std::string_view suffix = "/cancel";
-        const std::string job_id = req.path.substr(prefix.size(), req.path.size() - prefix.size() - suffix.size());
-        if (jobs_.cancel(job_id)) {
-            resp = json_response(200, {{"job_id", job_id}, {"cancel_requested", true}});
+    } else if (req.method == "POST" && req.path == "/mcp") {
+        // Streamable HTTP MCP transport (JSON-RPC 2.0)
+        auto body = parse_json_body();
+        if (!body) {
+            resp = error_response(body.error());
+        } else if (auto mcp_resp = mcp_.handle_request(*body)) {
+            resp = json_response(200, *mcp_resp);
         } else {
-            resp = json_response(404, {{"error", "JOB_NOT_FOUND_OR_TERMINAL"}});
+            resp = HttpResponse{202, "application/json", "", ""};
         }
-    } else if (req.method == "GET" && req.path == "/api/v1/preview/raster") {
+    } else if (req.method == "GET" && req.path == "/v1/preview/raster") {
         const auto params = parse_query(req.query);
         if (auto it = params.find("path"); it == params.end() || it->second.empty()) {
             resp = error_response(Error{ErrorCode::InvalidArgument, "Missing 'path' query parameter"});
         } else {
-            int max_dim = 1200;
-            if (auto it_dim = params.find("max_dim"); it_dim != params.end()) {
-                try {
-                    max_dim = std::stoi(it_dim->second);
-                } catch (...) {}
-            }
-            auto res = render_raster_preview(it->second, max_dim, config_.allowed_roots);
-            resp = res ? json_response(200, *res) : error_response(res.error());
-        }
-    } else if (req.method == "GET" && req.path == "/api/v1/artifacts/download") {
-        const auto params = parse_query(req.query);
-        if (auto it = params.find("path"); it == params.end() || it->second.empty()) {
-            resp = error_response(Error{ErrorCode::InvalidArgument, "Missing 'path' query parameter"});
-        } else {
-            auto valid = core::validate_input_path(it->second);
-            if (!valid) {
-                resp = error_response(valid.error());
-            } else if (auto chk = check_path_allowed(*valid); !chk) {
-                resp = error_response(chk.error());
+            auto resolved = artifacts_.resolve_input(it->second, config_.allowed_roots);
+            if (!resolved) {
+                resp = error_response(resolved.error());
             } else {
-                std::ifstream f(*valid, std::ios::binary);
-                if (!f.is_open()) {
-                    resp = error_response(Error{ErrorCode::IoError, "Cannot open artifact"});
-                } else {
-                    std::ostringstream ss;
-                    ss << f.rdbuf();
-                    resp = HttpResponse{
-                        .status = 200,
-                        .content_type = "application/octet-stream",
-                        .body = ss.str(),
-                        .extra_headers = std::format(
-                            "Content-Disposition: attachment; filename=\"{}\"\r\n",
-                            valid->filename().string()),
-                    };
+                int max_dim = 1200;
+                if (auto it_dim = params.find("max_dim"); it_dim != params.end()) {
+                    try { max_dim = std::stoi(it_dim->second); } catch (...) {}
                 }
+                auto res = render_raster_preview(*resolved, max_dim, {});
+                resp = res ? json_response(200, *res) : error_response(res.error());
             }
         }
     }

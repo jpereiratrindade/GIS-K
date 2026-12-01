@@ -187,6 +187,7 @@ TEST(HttpServer, AuthCatalogAndAsyncJob) {
     gisk::test::TempDir tmp("gisk_http");
     const auto ortho = tmp.path() / "ortho.tif";
     const auto mask = tmp.path() / "mask.tif";
+    const auto state_dir = tmp.path() / "state";
     create_rgb_geotiff(ortho, 6, 6, 31982, {500000.0, 1.0, 0.0, 7000000.0, 0.0, -1.0});
 
     const std::uint16_t port = 18998;
@@ -197,6 +198,7 @@ TEST(HttpServer, AuthCatalogAndAsyncJob) {
     cfg.port = port;
     cfg.api_token = token;
     cfg.allowed_roots = {tmp.path()};
+    cfg.state_dir = state_dir;
 
     gisk::server::HttpServer srv(cfg);
     std::stop_source stop_src;
@@ -206,26 +208,78 @@ TEST(HttpServer, AuthCatalogAndAsyncJob) {
 
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
 
-    // Health is public
-    const auto health = http_request(port, "GET", "/api/v1/health");
-    EXPECT_NE(health.find("200 OK"), std::string::npos);
+    // Health & Ready are public
+    EXPECT_NE(http_request(port, "GET", "/health").find("200 OK"), std::string::npos);
+    EXPECT_NE(http_request(port, "GET", "/ready").find("200 OK"), std::string::npos);
 
-    // Catalog requires Bearer token
-    const auto unauth = http_request(port, "GET", "/api/v1/catalog");
-    EXPECT_NE(unauth.find("401 Unauthorized"), std::string::npos);
-
-    const auto cat = http_request(port, "GET", "/api/v1/catalog", token);
+    // Capabilities require Bearer token
+    EXPECT_NE(http_request(port, "GET", "/v1/capabilities").find("401 Unauthorized"), std::string::npos);
+    const auto cat = http_request(port, "GET", "/v1/capabilities", token);
     EXPECT_NE(cat.find("200 OK"), std::string::npos);
     EXPECT_NE(cat.find("gisk.polygonize"), std::string::npos);
 
-    // Async classify
-    const nlohmann::json body{
-        {"input_raster", ortho.string()},
-        {"output_mask", mask.string()},
+    // OpenAPI & Info
+    EXPECT_NE(http_request(port, "GET", "/v1/info", token).find("GIS-K"), std::string::npos);
+    EXPECT_NE(http_request(port, "GET", "/v1/openapi.json", token).find("3.1.0"), std::string::npos);
+
+    // Register local artifact
+    const auto reg = http_request(port, "POST", "/v1/artifacts", token,
+                                  nlohmann::json({{"path", ortho.string()}, {"role", "orthophoto"}}).dump());
+    EXPECT_NE(reg.find("201 Created"), std::string::npos);
+
+    // Async job via /v1/jobs
+    const nlohmann::json job_body{
+        {"capability", "gisk.classify_raster"},
         {"async", true},
+        {"input", {{"input_raster", ortho.string()}, {"output_mask", mask.string()}}},
     };
-    const auto job_resp = http_request(port, "POST", "/api/v1/classify", token, body.dump());
+    const auto job_resp = http_request(port, "POST", "/v1/jobs", token, job_body.dump());
     EXPECT_NE(job_resp.find("202 Accepted"), std::string::npos);
 
+    // Streamable HTTP MCP endpoint
+    const auto mcp_resp = http_request(port, "POST", "/mcp", token,
+                                       nlohmann::json({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}}).dump());
+    EXPECT_NE(mcp_resp.find("200 OK"), std::string::npos);
+    EXPECT_NE(mcp_resp.find("gisk_polygonize"), std::string::npos);
+
     stop_src.request_stop();
+}
+
+TEST(Persistence, ArtifactAndJobSurviveRestart) {
+    gisk::test::TempDir tmp("gisk_persist");
+    const auto state_dir = tmp.path() / "state";
+
+    {
+        gisk::server::ArtifactStore store(state_dir);
+        ASSERT_TRUE(store.init().has_value());
+        const std::string payload = "hello-gisk-artifact";
+        auto rec = store.store_uploaded("sample.txt", std::as_bytes(std::span{payload}), "test");
+        ASSERT_TRUE(rec.has_value());
+        EXPECT_TRUE(rec->id.starts_with("art_"));
+    }
+
+    // Reopen on same state_dir
+    {
+        gisk::server::ArtifactStore store(state_dir);
+        ASSERT_TRUE(store.init().has_value());
+        EXPECT_EQ(store.list().size(), 1u);
+    }
+
+    // JobManager persistence & interrupted recovery
+    std::string jid;
+    {
+        gisk::server::JobManager jm(1, 16, state_dir);
+        auto sub = jm.submit("test_op", [](std::stop_token) -> gisk::Result<nlohmann::json> {
+            return nlohmann::json{{"ok", true}};
+        });
+        ASSERT_TRUE(sub.has_value());
+        jid = *sub;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    {
+        gisk::server::JobManager jm2(1, 16, state_dir);
+        auto rec = jm2.get(jid);
+        ASSERT_TRUE(rec.has_value());
+        EXPECT_EQ(rec->state, gisk::server::JobState::Succeeded);
+    }
 }

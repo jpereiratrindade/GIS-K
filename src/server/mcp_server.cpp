@@ -42,6 +42,12 @@ nlohmann::json McpServer::list_tools() const {
     nlohmann::json tools = nlohmann::json::array();
 
     tools.push_back({
+        {"name", "gisk_info"},
+        {"description", "Query GIS-K identity, version, constitution ID, and GDAL runtime version."},
+        {"inputSchema", {{"type", "object"}, {"properties", nlohmann::json::object()}}},
+    });
+
+    tools.push_back({
         {"name", "gisk_catalog"},
         {"description", "Query the GIS-K capability catalog, schemas, limits, and validation status."},
         {"inputSchema", {
@@ -94,6 +100,15 @@ nlohmann::json McpServer::call_tool(const std::string& name, const nlohmann::jso
         }
         return {};
     };
+
+    if (name == "gisk_info") {
+        return mcp_text_result({
+            {"service", "GIS-K"},
+            {"version", kVersion},
+            {"constitution_id", kConstitutionId},
+            {"gdal_version", gdal_version()},
+        });
+    }
 
     if (name == "gisk_catalog") {
         if (args.contains("id") && args["id"].is_string()) {

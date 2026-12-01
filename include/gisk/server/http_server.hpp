@@ -1,7 +1,9 @@
 #pragma once
 
 #include "gisk/core/error.hpp"
+#include "gisk/server/artifact_store.hpp"
 #include "gisk/server/job_manager.hpp"
+#include "gisk/server/mcp_server.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -16,11 +18,12 @@ struct HttpServerConfig {
     std::uint16_t port = 8098;
     std::string api_token;
     std::vector<std::filesystem::path> allowed_roots;
+    std::filesystem::path state_dir = "/tmp/gisk_state";
     std::size_t worker_threads = 2;
     std::uint64_t max_pixels = 100'000'000ULL;
 };
 
-/// Lightweight, bounded HTTP/1.1 REST server exposing GIS-K core operations.
+/// Lightweight, bounded HTTP/1.1 REST + Streamable HTTP MCP server exposing GIS-K core operations.
 class HttpServer {
 public:
     explicit HttpServer(HttpServerConfig config);
@@ -39,9 +42,15 @@ public:
 
 private:
     void handle_client(int client_fd);
+    [[nodiscard]] Result<nlohmann::json> execute_capability(
+        const std::string& cap_id,
+        const nlohmann::json& input,
+        std::stop_token st);
 
     HttpServerConfig config_;
+    ArtifactStore artifacts_;
     JobManager jobs_;
+    McpServer mcp_;
 };
 
 } // namespace gisk::server

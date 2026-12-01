@@ -61,6 +61,7 @@ void print_usage() {
     std::println("       --token <tok>        API Bearer token (or GISK_API_TOKEN env)");
     std::println("       --token-file <path>  Write active token to file (0600)");
     std::println("       --allowed-root <dir> Authorize root directory (repeatable)");
+    std::println("       --state-dir <dir>    Persistent SQLite/artifacts dir (default: /tmp/gisk_state)");
     std::println("       --workers <N>        Async worker threads (default: 2)");
     std::println("  gisk mcp [--allowed-root <dir>]...");
     std::println("  gisk --version | --help");
@@ -279,6 +280,8 @@ int main(int argc, char* argv[]) {
                 token_file = args[++i];
             } else if (flag == "--allowed-root" && i + 1 < args.size()) {
                 cfg.allowed_roots.emplace_back(args[++i]);
+            } else if (flag == "--state-dir" && i + 1 < args.size()) {
+                cfg.state_dir = args[++i];
             } else if (flag == "--workers" && i + 1 < args.size()) {
                 cfg.worker_threads = static_cast<std::size_t>(std::stoul(args[++i]));
             }

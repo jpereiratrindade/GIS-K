@@ -17,6 +17,7 @@ option(GISK_BUILD_CLI "Build GIS-K CLI executable" ON)
 find_package(GDAL REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(nlohmann_json REQUIRED)
+find_package(SQLite3 REQUIRED)
 
 add_library(gisk_core STATIC
     src/core/catalog.cpp
@@ -27,6 +28,7 @@ add_library(gisk_core STATIC
     src/ops/inspect.cpp
     src/ops/geometry.cpp
     src/ops/polygonize.cpp
+    src/server/artifact_store.cpp
     src/server/job_manager.cpp
     src/server/preview.cpp
     src/server/http_server.cpp
@@ -47,6 +49,7 @@ target_link_libraries(gisk_core
         nlohmann_json::nlohmann_json
     PRIVATE
         OpenSSL::Crypto
+        SQLite3::SQLite3
 )
 
 target_compile_definitions(gisk_core
@@ -67,7 +70,10 @@ if(GISK_BUILD_CLI)
     add_executable(gisk cli/main.cpp)
     target_link_libraries(gisk PRIVATE gisk::core)
     target_compile_options(gisk PRIVATE -Wall -Wextra -Wpedantic)
+    install(TARGETS gisk RUNTIME DESTINATION bin)
 endif()
+
+install(DIRECTORY include/gisk DESTINATION include)
 
 if(GISK_BUILD_TESTS)
     enable_testing()

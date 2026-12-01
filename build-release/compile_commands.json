@@ -1,0 +1,116 @@
+[
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/core/catalog.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/core/catalog.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/core/catalog.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/core/catalog.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/core/catalog.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/core/integrity.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/core/integrity.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/core/integrity.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/core/integrity.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/core/integrity.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/core/provenance.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/core/provenance.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/core/provenance.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/core/provenance.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/core/provenance.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/core/spatial_ref.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/core/spatial_ref.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/core/spatial_ref.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/core/spatial_ref.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/core/spatial_ref.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/ops/classify.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/ops/classify.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/ops/classify.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/ops/classify.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/ops/classify.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/ops/features.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/ops/features.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/ops/features.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/ops/features.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/ops/features.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/ops/inspect.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/ops/inspect.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/ops/inspect.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/ops/inspect.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/ops/inspect.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/ops/geometry.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/ops/geometry.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/ops/geometry.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/ops/geometry.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/ops/geometry.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/ops/polygonize.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/ops/polygonize.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/ops/polygonize.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/ops/polygonize.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/ops/polygonize.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/server/artifact_store.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/server/artifact_store.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/server/artifact_store.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/server/artifact_store.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/server/artifact_store.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/server/job_manager.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/server/job_manager.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/server/job_manager.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/server/job_manager.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/server/job_manager.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/server/preview.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/server/preview.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/server/preview.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/server/preview.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/server/preview.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/server/http_server.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/server/http_server.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/server/http_server.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/server/http_server.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/server/http_server.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_core.dir/src/server/mcp_server.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_core.dir/src/server/mcp_server.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/server/mcp_server.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/src/server/mcp_server.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_core.dir/src/server/mcp_server.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -fmodules-ts -fmodule-mapper=CMakeFiles/gisk.dir/cli/main.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk.dir/cli/main.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/cli/main.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/cli/main.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk.dir/cli/main.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -DGTEST_LINKED_AS_SHARED_LIBRARY=1 -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_tests.dir/tests/test_core.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_tests.dir/tests/test_core.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/tests/test_core.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/tests/test_core.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_tests.dir/tests/test_core.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -DGTEST_LINKED_AS_SHARED_LIBRARY=1 -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_tests.dir/tests/test_inspect.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_tests.dir/tests/test_inspect.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/tests/test_inspect.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/tests/test_inspect.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_tests.dir/tests/test_inspect.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -DGTEST_LINKED_AS_SHARED_LIBRARY=1 -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_tests.dir/tests/test_polygonize.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_tests.dir/tests/test_polygonize.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/tests/test_polygonize.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/tests/test_polygonize.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_tests.dir/tests/test_polygonize.cpp.o"
+},
+{
+  "directory": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release",
+  "command": "/usr/bin/c++ -DGISK_VERSION_STRING=\\\"0.1.0\\\" -DGTEST_LINKED_AS_SHARED_LIBRARY=1 -I/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/include -isystem /usr/include/gdal -O3 -DNDEBUG -std=c++26 -Wall -Wextra -Wpedantic -fmodules-ts -fmodule-mapper=CMakeFiles/gisk_tests.dir/tests/test_server_and_classify.cpp.o.modmap -MD -fdeps-format=p1689r5 -x c++ -o CMakeFiles/gisk_tests.dir/tests/test_server_and_classify.cpp.o -c /run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/tests/test_server_and_classify.cpp",
+  "file": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/tests/test_server_and_classify.cpp",
+  "output": "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/CMakeFiles/gisk_tests.dir/tests/test_server_and_classify.cpp.o"
+}
+]

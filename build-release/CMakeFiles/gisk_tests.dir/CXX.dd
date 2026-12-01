@@ -1,0 +1,9 @@
+ninja_dyndep_version = 1.0
+build CMakeFiles/gisk_tests.dir/tests/test_core.cpp.o: dyndep
+
+build CMakeFiles/gisk_tests.dir/tests/test_inspect.cpp.o: dyndep
+
+build CMakeFiles/gisk_tests.dir/tests/test_polygonize.cpp.o: dyndep
+
+build CMakeFiles/gisk_tests.dir/tests/test_server_and_classify.cpp.o: dyndep
+

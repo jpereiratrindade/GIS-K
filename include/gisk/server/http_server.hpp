@@ -20,7 +20,7 @@ struct HttpServerConfig {
     std::vector<std::filesystem::path> allowed_roots;
     std::filesystem::path state_dir = "/tmp/gisk_state";
     std::size_t worker_threads = 2;
-    std::uint64_t max_pixels = 100'000'000ULL;
+    std::uint64_t max_pixels = 1'000'000'000ULL;
 };
 
 /// Lightweight, bounded HTTP/1.1 REST + Streamable HTTP MCP server exposing GIS-K core operations.

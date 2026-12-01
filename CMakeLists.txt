@@ -25,6 +25,7 @@ add_library(gisk_core STATIC
     src/core/provenance.cpp
     src/core/spatial_ref.cpp
     src/ops/classify.cpp
+    src/ops/features.cpp
     src/ops/inspect.cpp
     src/ops/geometry.cpp
     src/ops/polygonize.cpp

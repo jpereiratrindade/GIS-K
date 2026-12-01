@@ -433,19 +433,17 @@ Result<nlohmann::json> HttpServer::execute_capability(
             out_p = artifacts_.allocate_output_path("thematic_mask.tif");
         }
 
-        ops::ClassifyOptions opts;
-        const std::string m = input.value("method", "arboreal_exg");
-        opts.method = (m == "unsupervised_kmeans")
-            ? ops::ClassifyMethod::UnsupervisedKMeans
-            : ops::ClassifyMethod::ArborealExG;
-        opts.exg_threshold = input.value("exg_threshold", 0.08);
-        opts.ngrdi_threshold = input.value("ngrdi_threshold", 0.0);
-        opts.min_luma = input.value("min_luma", 15.0);
-        opts.morph_radius = input.value("morph_radius", 1);
-        opts.clusters = input.value("clusters", 3);
-        opts.seed = input.value("seed", 42ULL);
+        ops::ClassifyOptions opts = ops::classify_options_from_json(input);
         opts.max_pixels = config_.max_pixels;
         opts.stop_token = st;
+        if (opts.model_in_path) {
+            auto m_in = artifacts_.resolve_input(opts.model_in_path->string(), config_.allowed_roots);
+            if (!m_in) return std::unexpected(m_in.error());
+            opts.model_in_path = *m_in;
+        }
+        if (opts.model_out_path && !core::is_path_within_roots(*opts.model_out_path, config_.allowed_roots)) {
+            return make_error(ErrorCode::PathTraversalDenied, "model_out_path outside allowed_roots");
+        }
 
         auto res = ops::classify_raster(*in_p, out_p, opts);
         if (!res) return std::unexpected(res.error());

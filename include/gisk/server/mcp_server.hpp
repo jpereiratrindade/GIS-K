@@ -14,7 +14,7 @@ namespace gisk::server {
 
 struct McpServerConfig {
     std::vector<std::filesystem::path> allowed_roots;
-    std::uint64_t max_pixels = 100'000'000ULL;
+    std::uint64_t max_pixels = 1'000'000'000ULL;
 };
 
 /// JSON-RPC 2.0 MCP Server over stdio sharing the exact same GIS-K core operations.

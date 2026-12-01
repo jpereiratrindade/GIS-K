@@ -1,0 +1,29 @@
+ninja_dyndep_version = 1.0
+build CMakeFiles/gisk_core.dir/src/core/catalog.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/core/integrity.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/core/provenance.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/core/spatial_ref.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/ops/classify.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/ops/features.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/ops/inspect.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/ops/geometry.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/ops/polygonize.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/server/artifact_store.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/server/job_manager.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/server/preview.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/server/http_server.cpp.o: dyndep
+
+build CMakeFiles/gisk_core.dir/src/server/mcp_server.cpp.o: dyndep
+

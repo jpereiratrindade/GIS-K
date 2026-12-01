@@ -1,5 +1,6 @@
 #include "gisk/core/catalog.hpp"
 #include "gisk/ops/classify.hpp"
+#include "gisk/ops/features.hpp"
 #include "gisk/ops/polygonize.hpp"
 #include "gisk/server/http_server.hpp"
 #include "gisk/server/job_manager.hpp"
@@ -282,4 +283,98 @@ TEST(Persistence, ArtifactAndJobSurviveRestart) {
         ASSERT_TRUE(rec.has_value());
         EXPECT_EQ(rec->state, gisk::server::JobState::Succeeded);
     }
+}
+
+TEST(Features, GlcmTextureDistinguishesUniformFromCheckerboard) {
+    constexpr int W = 8, H = 8;
+    std::vector<std::uint8_t> uniform(W * H, 128);
+    std::vector<std::uint8_t> checker(W * H, 0);
+    std::vector<std::uint8_t> valid(W * H, 1);
+
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) {
+            checker[y * W + x] = ((x + y) % 2 == 0) ? 20 : 220;
+        }
+    }
+
+    const auto f_uni = gisk::ops::compute_glcm_window(uniform, valid, W, H, 4, 4, 2);
+    const auto f_chk = gisk::ops::compute_glcm_window(checker, valid, W, H, 4, 4, 2);
+
+    EXPECT_NEAR(f_uni.contrast, 0.0f, 1e-5f);
+    EXPECT_NEAR(f_uni.homogeneity, 1.0f, 1e-5f);
+    EXPECT_GT(f_chk.contrast, 50.0f);
+    EXPECT_LT(f_chk.homogeneity, 0.2f);
+}
+
+TEST(Classify, SpectralIndexNdvi4Band) {
+    gisk::test::TempDir tmp("gisk_ndvi");
+    const auto ms_tif = tmp.path() / "ms4.tif";
+    const auto mask_tif = tmp.path() / "ndvi_mask.tif";
+
+    gisk::core::ensure_gdal_registered();
+    GDALDriver* drv = GetGDALDriverManager()->GetDriverByName("GTiff");
+    gisk::core::UniqueDataset ds(drv->Create(ms_tif.c_str(), 4, 4, 4, GDT_Byte, nullptr));
+    std::array<double, 6> gt = {500000.0, 1.0, 0.0, 7000000.0, 0.0, -1.0};
+    ds->SetGeoTransform(gt.data());
+    OGRSpatialReference srs;
+    srs.importFromEPSG(31982);
+    ds->SetSpatialRef(&srs);
+
+    // Top half (rows 0..1): low Red (30), high NIR (210) -> NDVI = (210-30)/(210+30) = 0.75
+    // Bottom half (rows 2..3): high Red (180), low NIR (40) -> NDVI = -0.636
+    std::vector<std::uint8_t> r(16, 180), g(16, 100), b(16, 80), nir(16, 40);
+    for (int i = 0; i < 8; ++i) {
+        r[i] = 30;
+        nir[i] = 210;
+    }
+    [[maybe_unused]] auto e1 = ds->GetRasterBand(1)->RasterIO(GF_Write, 0, 0, 4, 4, r.data(), 4, 4, GDT_Byte, 0, 0);
+    [[maybe_unused]] auto e2 = ds->GetRasterBand(2)->RasterIO(GF_Write, 0, 0, 4, 4, g.data(), 4, 4, GDT_Byte, 0, 0);
+    [[maybe_unused]] auto e3 = ds->GetRasterBand(3)->RasterIO(GF_Write, 0, 0, 4, 4, b.data(), 4, 4, GDT_Byte, 0, 0);
+    [[maybe_unused]] auto e4 = ds->GetRasterBand(4)->RasterIO(GF_Write, 0, 0, 4, 4, nir.data(), 4, 4, GDT_Byte, 0, 0);
+    ds.reset();
+
+    gisk::ops::ClassifyOptions opts;
+    opts.method = gisk::ops::ClassifyMethod::SpectralIndex;
+    opts.spectral_index = "ndvi";
+    opts.index_threshold = 0.3;
+    opts.nir_band = 4;
+    opts.morph_radius = 0;
+
+    auto res = gisk::ops::classify_raster(ms_tif, mask_tif, opts);
+    ASSERT_TRUE(res.has_value()) << res.error().format();
+    EXPECT_EQ(res->positive_pixels, 8u);
+}
+
+TEST(Classify, SupervisedKnnTrainSaveAndReloadModel) {
+    gisk::test::TempDir tmp("gisk_knn");
+    const auto ortho1 = tmp.path() / "ortho1.tif";
+    const auto ortho2 = tmp.path() / "ortho2.tif";
+    const auto mask1 = tmp.path() / "mask1.tif";
+    const auto mask2 = tmp.path() / "mask2.tif";
+    const auto model_json = tmp.path() / "knn_model.json";
+
+    create_rgb_geotiff(ortho1, 8, 8, 31982, {500000.0, 1.0, 0.0, 7000000.0, 0.0, -1.0});
+    create_rgb_geotiff(ortho2, 8, 8, 31982, {500000.0, 1.0, 0.0, 7000000.0, 0.0, -1.0});
+
+    gisk::ops::ClassifyOptions train_opts;
+    train_opts.method = gisk::ops::ClassifyMethod::SupervisedKnn;
+    train_opts.knn_k = 1;
+    train_opts.use_glcm = true;
+    train_opts.model_out_path = model_json;
+    train_opts.training_samples = {
+        {.class_id = 1, .col = 1, .row = 1},
+        {.class_id = 0, .col = 6, .row = 6},
+    };
+
+    auto r1 = gisk::ops::classify_raster(ortho1, mask1, train_opts);
+    ASSERT_TRUE(r1.has_value()) << r1.error().format();
+    EXPECT_EQ(r1->positive_pixels, 16u);
+    EXPECT_TRUE(std::filesystem::exists(model_json));
+
+    gisk::ops::ClassifyOptions infer_opts;
+    infer_opts.method = gisk::ops::ClassifyMethod::SupervisedKnn;
+    infer_opts.model_in_path = model_json;
+    auto r2 = gisk::ops::classify_raster(ortho2, mask2, infer_opts);
+    ASSERT_TRUE(r2.has_value()) << r2.error().format();
+    EXPECT_EQ(r2->positive_pixels, 16u);
 }

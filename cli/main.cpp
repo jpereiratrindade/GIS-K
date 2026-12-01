@@ -139,9 +139,21 @@ int main(int argc, char* argv[]) {
             const std::string_view flag(args[i]);
             if (flag == "--method" && i + 1 < args.size()) {
                 const std::string_view m(args[++i]);
-                opts.method = (m == "unsupervised_kmeans")
-                    ? gisk::ops::ClassifyMethod::UnsupervisedKMeans
-                    : gisk::ops::ClassifyMethod::ArborealExG;
+                if (m == "unsupervised_kmeans") {
+                    opts.method = gisk::ops::ClassifyMethod::UnsupervisedKMeans;
+                } else if (m == "spectral_index") {
+                    opts.method = gisk::ops::ClassifyMethod::SpectralIndex;
+                } else if (m == "supervised_knn") {
+                    opts.method = gisk::ops::ClassifyMethod::SupervisedKnn;
+                } else {
+                    opts.method = gisk::ops::ClassifyMethod::ArborealExG;
+                }
+            } else if (flag == "--index" && i + 1 < args.size()) {
+                opts.spectral_index = args[++i];
+            } else if (flag == "--threshold" && i + 1 < args.size()) {
+                opts.index_threshold = std::stod(args[++i]);
+            } else if (flag == "--nir-band" && i + 1 < args.size()) {
+                opts.nir_band = std::stoi(args[++i]);
             } else if (flag == "--exg" && i + 1 < args.size()) {
                 opts.exg_threshold = std::stod(args[++i]);
             } else if (flag == "--ngrdi" && i + 1 < args.size()) {
@@ -152,6 +164,28 @@ int main(int argc, char* argv[]) {
                 opts.clusters = std::stoi(args[++i]);
             } else if (flag == "--seed" && i + 1 < args.size()) {
                 opts.seed = std::stoull(args[++i]);
+            } else if (flag == "--k" && i + 1 < args.size()) {
+                opts.knn_k = std::stoi(args[++i]);
+            } else if (flag == "--glcm") {
+                opts.use_glcm = true;
+            } else if (flag == "--model-in" && i + 1 < args.size()) {
+                opts.model_in_path = args[++i];
+            } else if (flag == "--model-out" && i + 1 < args.size()) {
+                opts.model_out_path = args[++i];
+            } else if (flag == "--samples" && i + 1 < args.size()) {
+                std::ifstream sf(args[++i]);
+                if (sf.is_open()) {
+                    nlohmann::json sj = nlohmann::json::parse(sf);
+                    for (const auto& s : sj) {
+                        opts.training_samples.push_back(gisk::ops::TrainingSample{
+                            .class_id = static_cast<std::uint8_t>(s.value("class_id", 1)),
+                            .col = s.value("col", -1),
+                            .row = s.value("row", -1),
+                            .x = s.value("x", 0.0),
+                            .y = s.value("y", 0.0),
+                        });
+                    }
+                }
             } else if (flag == "--manifest" && i + 1 < args.size()) {
                 manifest_path = args[++i];
             }
@@ -284,6 +318,8 @@ int main(int argc, char* argv[]) {
                 cfg.state_dir = args[++i];
             } else if (flag == "--workers" && i + 1 < args.size()) {
                 cfg.worker_threads = static_cast<std::size_t>(std::stoul(args[++i]));
+            } else if (flag == "--max-pixels" && i + 1 < args.size()) {
+                cfg.max_pixels = std::stoull(args[++i]);
             }
         }
         if (cfg.allowed_roots.empty()) {

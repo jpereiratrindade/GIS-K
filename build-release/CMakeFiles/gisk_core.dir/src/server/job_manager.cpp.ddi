@@ -1,0 +1,11 @@
+{
+"rules": [
+{
+"primary-output": "CMakeFiles/gisk_core.dir/src/server/job_manager.cpp.o",
+"requires": [
+]
+}
+],
+"version": 0,
+"revision": 0
+}

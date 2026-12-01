@@ -28,7 +28,7 @@ struct PolygonizeOptions {
     std::flat_map<std::int64_t, std::string> class_labels;
     std::optional<std::filesystem::path> reference_orthophoto = std::nullopt;
     std::optional<std::filesystem::path> allowed_root = std::nullopt;
-    std::uint64_t max_pixels = 100'000'000ULL;
+    std::uint64_t max_pixels = 1'000'000'000ULL;
 };
 
 struct PolygonizeResult {

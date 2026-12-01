@@ -172,17 +172,14 @@ nlohmann::json McpServer::call_tool(const std::string& name, const nlohmann::jso
         if (auto c = check_path(in_p); !c) return mcp_error_result(c.error());
         if (auto c = check_path(out_p); !c) return mcp_error_result(c.error());
 
-        ops::ClassifyOptions opts;
-        const std::string m = args.value("method", "arboreal_exg");
-        opts.method = (m == "unsupervised_kmeans")
-            ? ops::ClassifyMethod::UnsupervisedKMeans
-            : ops::ClassifyMethod::ArborealExG;
-        opts.exg_threshold = args.value("exg_threshold", 0.08);
-        opts.ngrdi_threshold = args.value("ngrdi_threshold", 0.0);
-        opts.morph_radius = args.value("morph_radius", 1);
-        opts.clusters = args.value("clusters", 3);
-        opts.seed = args.value("seed", 42ULL);
+        ops::ClassifyOptions opts = ops::classify_options_from_json(args);
         opts.max_pixels = config_.max_pixels;
+        if (opts.model_in_path) {
+            if (auto c = check_path(*opts.model_in_path); !c) return mcp_error_result(c.error());
+        }
+        if (opts.model_out_path) {
+            if (auto c = check_path(*opts.model_out_path); !c) return mcp_error_result(c.error());
+        }
 
         if (args.value("async", false)) {
             auto jid = jobs_.submit("classify_raster", [in_p, out_p, opts](std::stop_token st) mutable -> Result<nlohmann::json> {

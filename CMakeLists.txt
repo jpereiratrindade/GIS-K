@@ -19,12 +19,18 @@ find_package(OpenSSL REQUIRED)
 find_package(nlohmann_json REQUIRED)
 
 add_library(gisk_core STATIC
+    src/core/catalog.cpp
     src/core/integrity.cpp
     src/core/provenance.cpp
     src/core/spatial_ref.cpp
+    src/ops/classify.cpp
     src/ops/inspect.cpp
     src/ops/geometry.cpp
     src/ops/polygonize.cpp
+    src/server/job_manager.cpp
+    src/server/preview.cpp
+    src/server/http_server.cpp
+    src/server/mcp_server.cpp
 )
 
 add_library(gisk::core ALIAS gisk_core)
@@ -72,6 +78,7 @@ if(GISK_BUILD_TESTS)
         tests/test_core.cpp
         tests/test_inspect.cpp
         tests/test_polygonize.cpp
+        tests/test_server_and_classify.cpp
     )
     target_link_libraries(gisk_tests
         PRIVATE

@@ -1,0 +1,231 @@
+#include "gisk/core/catalog.hpp"
+#include "gisk/ops/classify.hpp"
+#include "gisk/ops/polygonize.hpp"
+#include "gisk/server/http_server.hpp"
+#include "gisk/server/job_manager.hpp"
+#include "gisk/server/mcp_server.hpp"
+#include "test_helpers.hpp"
+
+#include <arpa/inet.h>
+#include <gtest/gtest.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <chrono>
+#include <cstring>
+#include <format>
+#include <stop_token>
+#include <thread>
+
+namespace {
+
+void create_rgb_geotiff(const std::filesystem::path& out_path,
+                        int w,
+                        int h,
+                        int epsg,
+                        std::array<double, 6> gt) {
+    gisk::core::ensure_gdal_registered();
+    GDALDriver* drv = GetGDALDriverManager()->GetDriverByName("GTiff");
+    gisk::core::UniqueDataset ds(drv->Create(out_path.c_str(), w, h, 3, GDT_Byte, nullptr));
+    ds->SetGeoTransform(gt.data());
+    if (epsg > 0) {
+        OGRSpatialReference srs;
+        srs.importFromEPSG(epsg);
+        srs.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
+        ds->SetSpatialRef(&srs);
+    }
+
+    const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    std::vector<std::uint8_t> r(n, 160), g(n, 120), b(n, 90); // brownish soil background
+    // Top-left 4x4 block: bright green canopy
+    for (int y = 0; y < h / 2; ++y) {
+        for (int x = 0; x < w / 2; ++x) {
+            const std::size_t idx = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                    static_cast<std::size_t>(x);
+            r[idx] = 35;
+            g[idx] = 175;
+            b[idx] = 45;
+        }
+    }
+
+    [[maybe_unused]] auto e1 = ds->GetRasterBand(1)->RasterIO(GF_Write, 0, 0, w, h, r.data(), w, h, GDT_Byte, 0, 0);
+    [[maybe_unused]] auto e2 = ds->GetRasterBand(2)->RasterIO(GF_Write, 0, 0, w, h, g.data(), w, h, GDT_Byte, 0, 0);
+    [[maybe_unused]] auto e3 = ds->GetRasterBand(3)->RasterIO(GF_Write, 0, 0, w, h, b.data(), w, h, GDT_Byte, 0, 0);
+}
+
+std::string http_request(std::uint16_t port,
+                         const std::string& method,
+                         const std::string& path,
+                         const std::string& token = "",
+                         const std::string& body = "") {
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return "";
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+        ::close(fd);
+        return "";
+    }
+
+    std::string req = std::format("{} {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n",
+                                  method, path, port);
+    if (!token.empty()) {
+        req += std::format("Authorization: Bearer {}\r\n", token);
+    }
+    if (!body.empty()) {
+        req += std::format("Content-Type: application/json\r\nContent-Length: {}\r\n", body.size());
+    }
+    req += "\r\n";
+    req += body;
+
+    ::send(fd, req.data(), req.size(), 0);
+    std::string resp;
+    std::array<char, 4096> buf{};
+    ssize_t n = 0;
+    while ((n = ::recv(fd, buf.data(), buf.size(), 0)) > 0) {
+        resp.append(buf.data(), static_cast<std::size_t>(n));
+    }
+    ::close(fd);
+    return resp;
+}
+
+} // namespace
+
+TEST(Catalog, ListsAllCoreCapabilities) {
+    const auto& all = gisk::core::CapabilityCatalog::all();
+    EXPECT_GE(all.size(), 7u);
+    EXPECT_TRUE(gisk::core::CapabilityCatalog::find("gisk.classify_raster").has_value());
+    EXPECT_TRUE(gisk::core::CapabilityCatalog::find("gisk.polygonize").has_value());
+    EXPECT_FALSE(gisk::core::CapabilityCatalog::find("gisk.nonexistent").has_value());
+}
+
+TEST(Classify, ArborealExGAndPolygonize) {
+    gisk::test::TempDir tmp("gisk_cls");
+    const auto ortho = tmp.path() / "ortho.tif";
+    const auto mask = tmp.path() / "mask.tif";
+    const auto gpkg = tmp.path() / "canopy.gpkg";
+
+    create_rgb_geotiff(ortho, 8, 8, 31982, {500000.0, 1.0, 0.0, 7000000.0, 0.0, -1.0});
+
+    gisk::ops::ClassifyOptions copts;
+    copts.method = gisk::ops::ClassifyMethod::ArborealExG;
+    copts.morph_radius = 0;
+    auto cres = gisk::ops::classify_raster(ortho, mask, copts);
+    ASSERT_TRUE(cres.has_value()) << cres.error().format();
+    EXPECT_EQ(cres->positive_pixels, 16u); // 4x4 green block
+
+    gisk::ops::PolygonizeOptions popts;
+    popts.exclude_zero = true;
+    popts.reference_orthophoto = ortho;
+    auto pres = gisk::ops::polygonize(mask, gpkg, popts);
+    ASSERT_TRUE(pres.has_value()) << pres.error().format();
+    EXPECT_EQ(pres->polygon_count, 1);
+    EXPECT_NEAR(pres->total_area_m2, 16.0, 1e-6);
+}
+
+TEST(Classify, UnsupervisedKMeansDeterministic) {
+    gisk::test::TempDir tmp("gisk_km");
+    const auto ortho = tmp.path() / "ortho.tif";
+    const auto mask = tmp.path() / "clusters.tif";
+
+    create_rgb_geotiff(ortho, 8, 8, 31982, {500000.0, 1.0, 0.0, 7000000.0, 0.0, -1.0});
+
+    gisk::ops::ClassifyOptions opts;
+    opts.method = gisk::ops::ClassifyMethod::UnsupervisedKMeans;
+    opts.clusters = 2;
+    opts.seed = 42;
+    auto res = gisk::ops::classify_raster(ortho, mask, opts);
+    ASSERT_TRUE(res.has_value()) << res.error().format();
+    EXPECT_EQ(res->valid_pixels, 64u);
+}
+
+TEST(McpServer, InitializeListAndCallWithSandbox) {
+    gisk::test::TempDir tmp("gisk_mcp");
+    const auto ortho = tmp.path() / "ortho.tif";
+    create_rgb_geotiff(ortho, 4, 4, 31982, {500000.0, 1.0, 0.0, 7000000.0, 0.0, -1.0});
+
+    gisk::server::McpServer mcp({.allowed_roots = {tmp.path()}});
+
+    auto init = mcp.handle_request({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "initialize"}});
+    ASSERT_TRUE(init.has_value());
+    EXPECT_EQ((*init)["result"]["serverInfo"]["name"], "gisk-mcp");
+
+    auto list = mcp.handle_request({{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}});
+    ASSERT_TRUE(list.has_value());
+    EXPECT_GE((*list)["result"]["tools"].size(), 8u);
+
+    auto insp = mcp.handle_request({
+        {"jsonrpc", "2.0"},
+        {"id", 3},
+        {"method", "tools/call"},
+        {"params", {
+            {"name", "gisk_inspect_raster"},
+            {"arguments", {{"path", ortho.string()}}},
+        }},
+    });
+    ASSERT_TRUE(insp.has_value());
+    EXPECT_FALSE((*insp)["result"]["isError"].get<bool>());
+
+    // Path outside allowed_roots must be denied
+    auto denied = mcp.handle_request({
+        {"jsonrpc", "2.0"},
+        {"id", 4},
+        {"method", "tools/call"},
+        {"params", {
+            {"name", "gisk_inspect_raster"},
+            {"arguments", {{"path", "/etc/passwd"}}},
+        }},
+    });
+    ASSERT_TRUE(denied.has_value());
+    EXPECT_TRUE((*denied)["result"]["isError"].get<bool>());
+}
+
+TEST(HttpServer, AuthCatalogAndAsyncJob) {
+    gisk::test::TempDir tmp("gisk_http");
+    const auto ortho = tmp.path() / "ortho.tif";
+    const auto mask = tmp.path() / "mask.tif";
+    create_rgb_geotiff(ortho, 6, 6, 31982, {500000.0, 1.0, 0.0, 7000000.0, 0.0, -1.0});
+
+    const std::uint16_t port = 18998;
+    const std::string token = "test-secret-token-1234";
+
+    gisk::server::HttpServerConfig cfg;
+    cfg.host = "127.0.0.1";
+    cfg.port = port;
+    cfg.api_token = token;
+    cfg.allowed_roots = {tmp.path()};
+
+    gisk::server::HttpServer srv(cfg);
+    std::stop_source stop_src;
+    std::jthread srv_thread([&](std::stop_token) {
+        [[maybe_unused]] auto r = srv.run(stop_src.get_token());
+    });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    // Health is public
+    const auto health = http_request(port, "GET", "/api/v1/health");
+    EXPECT_NE(health.find("200 OK"), std::string::npos);
+
+    // Catalog requires Bearer token
+    const auto unauth = http_request(port, "GET", "/api/v1/catalog");
+    EXPECT_NE(unauth.find("401 Unauthorized"), std::string::npos);
+
+    const auto cat = http_request(port, "GET", "/api/v1/catalog", token);
+    EXPECT_NE(cat.find("200 OK"), std::string::npos);
+    EXPECT_NE(cat.find("gisk.polygonize"), std::string::npos);
+
+    // Async classify
+    const nlohmann::json body{
+        {"input_raster", ortho.string()},
+        {"output_mask", mask.string()},
+        {"async", true},
+    };
+    const auto job_resp = http_request(port, "POST", "/api/v1/classify", token, body.dump());
+    EXPECT_NE(job_resp.find("202 Accepted"), std::string::npos);
+
+    stop_src.request_stop();
+}

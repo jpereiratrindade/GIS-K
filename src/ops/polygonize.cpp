@@ -267,6 +267,8 @@ Result<PolygonizeResult> polygonize(
     result.output_path = valid_out->string();
     result.srs = srs_info;
 
+    const bool in_tx = (out_ds->StartTransaction() == OGRERR_NONE);
+
     mem_layer->ResetReading();
     while (true) {
         core::UniqueFeature src_feat(mem_layer->GetNextFeature());
@@ -342,9 +344,16 @@ Result<PolygonizeResult> polygonize(
 
         out_feat->SetGeometry(geom.get());
         if (out_layer->CreateFeature(out_feat.get()) != OGRERR_NONE) {
+            if (in_tx) {
+                out_ds->RollbackTransaction();
+            }
             return make_error(ErrorCode::GdalError, "Failed to write polygon feature to output");
         }
         result.polygon_count++;
+    }
+
+    if (in_tx) {
+        out_ds->CommitTransaction();
     }
 
     // Flush and close output dataset before hashing

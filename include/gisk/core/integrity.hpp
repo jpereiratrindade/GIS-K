@@ -28,4 +28,10 @@ namespace gisk::core {
     const std::filesystem::path& path,
     const std::optional<std::filesystem::path>& allowed_root = std::nullopt);
 
+/// Checks if `path` is contained within at least one of `allowed_roots`.
+/// If `allowed_roots` is empty, returns true.
+[[nodiscard]] bool is_path_within_roots(
+    const std::filesystem::path& path,
+    std::span<const std::filesystem::path> allowed_roots);
+
 } // namespace gisk::core

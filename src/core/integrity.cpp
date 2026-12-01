@@ -181,4 +181,18 @@ Result<std::filesystem::path> validate_output_path(
     return abs_path;
 }
 
+bool is_path_within_roots(
+    const std::filesystem::path& path,
+    std::span<const std::filesystem::path> allowed_roots) {
+    if (allowed_roots.empty()) {
+        return true;
+    }
+    for (const auto& root : allowed_roots) {
+        if (is_within_root(path, root)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace gisk::core

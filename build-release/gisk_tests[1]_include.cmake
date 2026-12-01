@@ -1,5 +1,0 @@
-if(EXISTS "/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/gisk_tests[1]_tests.cmake")
-  include("/run/media/jpereiratrindade/labeco10T/dev/cpp/GIS-K/build-release/gisk_tests[1]_tests.cmake")
-else()
-  add_test(gisk_tests_NOT_BUILT gisk_tests_NOT_BUILT)
-endif()
